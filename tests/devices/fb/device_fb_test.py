@@ -36,9 +36,13 @@ class TestMideaFBDevice:
         assert self.device.attributes[DeviceAttributes.power] is False
         assert self.device.attributes[DeviceAttributes.mode] is None
         assert self.device.attributes[DeviceAttributes.heating_level] == 0
+        assert self.device.attributes[DeviceAttributes.fan_speed] == 0
         assert self.device.attributes[DeviceAttributes.target_temperature] is None
         assert self.device.attributes[DeviceAttributes.current_temperature] is None
         assert self.device.attributes[DeviceAttributes.child_lock] is False
+        assert self.device.attributes[DeviceAttributes.swing_on] is None
+        assert self.device.attributes[DeviceAttributes.swing_type] is None
+        assert self.device.attributes[DeviceAttributes.swing_angle] is None
         assert self.device.modes == [
             "auto",
             "eco",
@@ -48,7 +52,14 @@ class TestMideaFBDevice:
             "constant_temperature",
             "normal",
             "fast_heating",
+            "idle",
+            "cold_air",
+            "hot_house",
+            "bath_mode",
+            "hot_feet",
+            "hot_dry",
             "standby",
+            "nature",
         ]
 
     def test_build_query(self) -> None:
@@ -72,8 +83,9 @@ class TestMideaFBDevice:
         body[5] = 3  # heating_level
         body[6] = 66  # target_temperature = 25
         body[7] = 50  # target_humidity
+        body[8] = 0x69  # swing: on, ud, 90
         body[12] = 45  # current_humidity
-        body[13] = 45  # current_temperature = 25
+        body[13] = 66  # current_temperature = 25
         body[18] = 0x01  # child_lock
         body[20] = 0x10
         body[21] = 0x01  # energy_consumption = 272
@@ -82,9 +94,13 @@ class TestMideaFBDevice:
         assert self.device.attributes[DeviceAttributes.power] is True
         assert self.device.attributes[DeviceAttributes.mode] == "eco"
         assert self.device.attributes[DeviceAttributes.heating_level] == 3
+        assert self.device.attributes[DeviceAttributes.fan_speed] == 3
         assert self.device.attributes[DeviceAttributes.target_temperature] == 25
         assert self.device.attributes[DeviceAttributes.current_temperature] == 25
         assert self.device.attributes[DeviceAttributes.child_lock] is True
+        assert self.device.attributes[DeviceAttributes.swing_on] is True
+        assert self.device.attributes[DeviceAttributes.swing_type] == "ud"
+        assert self.device.attributes[DeviceAttributes.swing_angle] == "90"
         assert new_status[DeviceAttributes.mode.value] == "eco"
 
     def test_process_message_unknown_mode_and_short_body(self) -> None:
@@ -95,12 +111,13 @@ class TestMideaFBDevice:
         body = bytearray(18)
         body[0] = 0x00  # power off
         body[4] = 0x09  # unknown mode
-        body[13] = 40  # current_temperature = 20
+        body[13] = 61  # current_temperature = 20
         crc = bytearray([0x00])
         self.device.process_message(bytes(header + body + crc))
         assert self.device.attributes[DeviceAttributes.power] is False
         assert self.device.attributes[DeviceAttributes.mode] is None
         assert self.device.attributes[DeviceAttributes.current_temperature] == 20
+        assert self.device.attributes[DeviceAttributes.swing_on] is None
         # short body has no child_lock byte, attribute keeps its default
         assert self.device.attributes[DeviceAttributes.child_lock] is False
 
@@ -150,6 +167,37 @@ class TestMideaFBDevice:
             message = mock_build_send.call_args[0][0]
             assert isinstance(message, MessageSet)
             assert getattr(message, attr.value) == value
+
+    def test_set_attribute_fan_speed(self) -> None:
+        """Test fan speed maps onto the heating_level gear byte."""
+        with patch.object(self.device, "build_send") as mock_build_send:
+            self.device.set_attribute(DeviceAttributes.fan_speed.value, 2)
+            mock_build_send.assert_called_once()
+            message = mock_build_send.call_args[0][0]
+            assert isinstance(message, MessageSet)
+            assert message.heating_level == 2
+
+    @pytest.mark.parametrize(
+        ("swing", "expected"),
+        [
+            ("off", (False, None)),
+            ("vertical", (True, "ud")),
+            ("horizontal", (True, "lr")),
+            ("both", (True, "8")),
+        ],
+    )
+    def test_set_attribute_swing(
+        self,
+        swing: str,
+        expected: tuple[bool, str | None],
+    ) -> None:
+        """Test swing helper sets the switch and direction bits."""
+        with patch.object(self.device, "build_send") as mock_build_send:
+            self.device.set_attribute("swing", swing)
+            mock_build_send.assert_called_once()
+            message = mock_build_send.call_args[0][0]
+            assert isinstance(message, MessageSet)
+            assert (message.swing_on, message.swing_type) == expected
 
     def test_set_target_temperature(self) -> None:
         """Test set target temperature."""

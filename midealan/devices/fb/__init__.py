@@ -18,9 +18,13 @@ class DeviceAttributes(StrEnum):
     power = "power"
     mode = "mode"
     heating_level = "heating_level"
+    fan_speed = "fan_speed"
     target_temperature = "target_temperature"
     current_temperature = "current_temperature"
     child_lock = "child_lock"
+    swing_on = "swing_on"
+    swing_type = "swing_type"
+    swing_angle = "swing_angle"
 
 
 class MideaFBDevice(MideaDevice):
@@ -35,7 +39,14 @@ class MideaFBDevice(MideaDevice):
         0x06: "constant_temperature",
         0x07: "normal",
         0x08: "fast_heating",
+        0x0A: "idle",
+        0x0B: "cold_air",
+        0x0C: "hot_house",
+        0x0D: "bath_mode",
+        0x0E: "hot_feet",
+        0x0F: "hot_dry",
         0x10: "standby",
+        0x11: "nature",
     }
 
     def __init__(
@@ -52,9 +63,13 @@ class MideaFBDevice(MideaDevice):
                 DeviceAttributes.power: False,
                 DeviceAttributes.mode: None,
                 DeviceAttributes.heating_level: 0,
+                DeviceAttributes.fan_speed: 0,
                 DeviceAttributes.target_temperature: None,
                 DeviceAttributes.current_temperature: None,
                 DeviceAttributes.child_lock: False,
+                DeviceAttributes.swing_on: None,
+                DeviceAttributes.swing_type: None,
+                DeviceAttributes.swing_angle: None,
             },
         )
 
@@ -93,6 +108,22 @@ class MideaFBDevice(MideaDevice):
                 message.mode = list(MideaFBDevice._modes.keys())[
                     list(MideaFBDevice._modes.values()).index(str(value))
                 ]
+        elif attr == "swing":
+            message = MessageSet(self._message_protocol_version, self.subtype)
+            if value == "off":
+                message.swing_on = False
+            elif value == "vertical":
+                message.swing_on = True
+                message.swing_type = "ud"
+            elif value == "horizontal":
+                message.swing_on = True
+                message.swing_type = "lr"
+            elif value == "both":
+                message.swing_on = True
+                message.swing_type = "8"
+        elif attr == DeviceAttributes.fan_speed:
+            message = MessageSet(self._message_protocol_version, self.subtype)
+            setattr(message, str(DeviceAttributes.heating_level), value)
         else:
             message = MessageSet(self._message_protocol_version, self.subtype)
             setattr(message, str(attr), value)

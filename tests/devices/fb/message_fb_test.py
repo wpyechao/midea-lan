@@ -88,3 +88,15 @@ class TestMessageSet:
         """Test set body is extended for subtypes above 0x05."""
         msg = MessageSet(protocol_version=ProtocolVersion.V1, subtype=6)
         assert len(msg.body) == 23
+
+    def test_set_body_with_swing(self) -> None:
+        """Test set body encodes the swing byte."""
+        msg = MessageSet(protocol_version=ProtocolVersion.V1, subtype=1)
+        msg.swing_on = True
+        msg.swing_type = "ud"
+        msg.swing_angle = "90"
+        assert msg.body[8] == 0x69
+        msg.swing_on = False
+        msg.swing_type = None
+        msg.swing_angle = None
+        assert msg.body[8] == 0x02

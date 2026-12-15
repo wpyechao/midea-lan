@@ -15,6 +15,11 @@ MAX_HEATING_LEVEL = 10
 MAX_HUMIDITY = 100
 MAX_TARGET_TEMP = 50
 MIN_TARGET_TEMP = -40
+SWING_BYTE = 8
+SWING_TYPE_CODES = {"lr": 1, "ud": 2, "8": 3, "w": 4}
+SWING_TYPE_NAMES = {value: key for key, value in SWING_TYPE_CODES.items()}
+SWING_ANGLE_CODES = {"30": 1, "60": 2, "90": 3, "180": 4, "360": 5}
+SWING_ANGLE_NAMES = {value: key for key, value in SWING_ANGLE_CODES.items()}
 
 
 class MessageFBBase(MessageRequest):
@@ -75,6 +80,9 @@ class MessageSet(MessageFBBase):
         self.heating_level: int | None = None
         self.target_temperature: int | None = None
         self.child_lock: bool | None = None
+        self.swing_on: bool | None = None
+        self.swing_type: str | None = None
+        self.swing_angle: str | None = None
 
     @property
     def body(self) -> bytearray:
@@ -108,6 +116,13 @@ class MessageSet(MessageFBBase):
         child_lock = (
             0xFF if self.child_lock is None else (0x01 if self.child_lock else 0x00)
         )
+        swing_byte = 0
+        if self.swing_on is not None:
+            swing_byte |= 0x01 if self.swing_on else 0x02
+        if self.swing_type is not None:
+            swing_byte |= (SWING_TYPE_CODES.get(self.swing_type, 0) & 0x07) << 2
+        if self.swing_angle is not None:
+            swing_byte |= (SWING_ANGLE_CODES.get(str(self.swing_angle), 0) & 0x07) << 5
         _return_body = bytearray(
             [
                 power,
@@ -118,7 +133,7 @@ class MessageSet(MessageFBBase):
                 heating_level,
                 target_temperature,
                 0x00,
-                0x00,
+                swing_byte,
                 0x00,
                 0x00,
                 0x00,
@@ -150,11 +165,21 @@ class FBGeneralMessageBody(MessageBody):
         self.power = (body[0] & 0x01) not in [0, 2]
         self.mode = body[4]
         self.heating_level = body[5]
-        self.target_temperature = body[6] - 41
+        self.fan_speed = body[5]
+        self.target_temperature = body[6] - 41 if body[6] > 0 else None
         if 1 <= body[7] <= MAX_HUMIDITY:
             self.target_humidity = body[7]
             self.current_humidity = body[12]
-        self.current_temperature = body[13] - 20
+        self.current_temperature = body[13] - 41 if body[13] > 0 else None
+        if len(body) > SWING_BYTE:
+            swing = body[SWING_BYTE]
+            swing_switch = swing & 0x03
+            swing_type = (swing >> 2) & 0x07
+            swing_angle = (swing >> 5) & 0x07
+            if swing_switch in (0x01, 0x02):
+                self.swing_on = swing_switch == 0x01
+            self.swing_type = SWING_TYPE_NAMES.get(swing_type)
+            self.swing_angle = SWING_ANGLE_NAMES.get(swing_angle)
         if len(body) > CHILD_LOCK_BYTE:
             self.child_lock = (body[18] & 0x01) > 0
         if len(body) > ENERGY_CONSUMPTION_BYTE:
