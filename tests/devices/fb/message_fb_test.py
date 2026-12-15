@@ -100,3 +100,18 @@ class TestMessageSet:
         msg.swing_type = None
         msg.swing_angle = None
         assert msg.body[8] == 0x02
+
+    def test_set_body_extended_swing(self) -> None:
+        """Test set body writes extended swing bytes at 34 and 35."""
+        msg = MessageSet(protocol_version=ProtocolVersion.V1, subtype=0)
+        msg.swing_vertical = True
+        msg.swing_horizontal = False
+        body = msg.body
+        assert len(body) == 36
+        assert body[34] == 0x00
+        assert body[35] == 0xFE
+        msg.swing_vertical = False
+        msg.swing_horizontal = True
+        body = msg.body
+        assert body[34] == 0xFE
+        assert body[35] == 0x00

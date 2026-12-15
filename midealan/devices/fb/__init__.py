@@ -25,6 +25,8 @@ class DeviceAttributes(StrEnum):
     swing_on = "swing_on"
     swing_type = "swing_type"
     swing_angle = "swing_angle"
+    swing_vertical = "swing_vertical"
+    swing_horizontal = "swing_horizontal"
 
 
 class MideaFBDevice(MideaDevice):
@@ -70,8 +72,11 @@ class MideaFBDevice(MideaDevice):
                 DeviceAttributes.swing_on: None,
                 DeviceAttributes.swing_type: None,
                 DeviceAttributes.swing_angle: None,
+                DeviceAttributes.swing_vertical: None,
+                DeviceAttributes.swing_horizontal: None,
             },
         )
+        self._extended_swing = str(self.model).upper() in {"570667EA", "HFU20LN"}
 
     @property
     def modes(self) -> list[str]:
@@ -86,6 +91,8 @@ class MideaFBDevice(MideaDevice):
         """Midea FB device process message."""
         message = MessageFBResponse(msg)
         _LOGGER.debug("[%s] Received: %s", self.device_id, message)
+        if hasattr(message, "swing_vertical"):
+            self._extended_swing = True
         new_status = {}
         for status in self._attributes:
             if hasattr(message, str(status)):
@@ -110,7 +117,11 @@ class MideaFBDevice(MideaDevice):
                 ]
         elif attr == "swing":
             message = MessageSet(self._message_protocol_version, self.subtype)
-            if value == "off":
+            if self._extended_swing:
+                if value in ("off", "vertical", "horizontal", "both"):
+                    message.swing_vertical = value in ("vertical", "both")
+                    message.swing_horizontal = value in ("horizontal", "both")
+            elif value == "off":
                 message.swing_on = False
             elif value == "vertical":
                 message.swing_on = True
@@ -127,6 +138,18 @@ class MideaFBDevice(MideaDevice):
         else:
             message = MessageSet(self._message_protocol_version, self.subtype)
             setattr(message, str(attr), value)
+        self.build_send(message)
+
+    def set_power_mode(self, power: bool, mode: str | None = None) -> None:
+        """Midea FB device set power and optional mode in one frame."""
+        message = MessageSet(self._message_protocol_version, self.subtype)
+        message.power = power
+        if mode in MideaFBDevice._modes.values():
+            message.mode = next(
+                code
+                for code, name in MideaFBDevice._modes.items()
+                if name == mode
+            )
         self.build_send(message)
 
     def set_target_temperature(

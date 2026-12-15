@@ -11,11 +11,15 @@ from midealan.message import (
 
 CHILD_LOCK_BYTE = 18
 ENERGY_CONSUMPTION_BYTE = 21
+EXTENDED_BODY_LENGTH = 36
 MAX_HEATING_LEVEL = 10
 MAX_HUMIDITY = 100
 MAX_TARGET_TEMP = 50
 MIN_TARGET_TEMP = -40
 SWING_BYTE = 8
+SWING_HORIZONTAL_BYTE = 34
+SWING_VERTICAL_BYTE = 35
+SWING_EXTENDED_ON = 0xFE
 SWING_TYPE_CODES = {"lr": 1, "ud": 2, "8": 3, "w": 4}
 SWING_TYPE_NAMES = {value: key for key, value in SWING_TYPE_CODES.items()}
 SWING_ANGLE_CODES = {"30": 1, "60": 2, "90": 3, "180": 4, "360": 5}
@@ -83,6 +87,8 @@ class MessageSet(MessageFBBase):
         self.swing_on: bool | None = None
         self.swing_type: str | None = None
         self.swing_angle: str | None = None
+        self.swing_vertical: bool | None = None
+        self.swing_horizontal: bool | None = None
 
     @property
     def body(self) -> bytearray:
@@ -147,7 +153,19 @@ class MessageSet(MessageFBBase):
                 0x00,
             ],
         )
-        if self._subtype > ListTypes.X05:
+        if self.swing_vertical is not None or self.swing_horizontal is not None:
+            _return_body.extend(
+                bytearray(EXTENDED_BODY_LENGTH - len(_return_body)),
+            )
+            if self.swing_vertical is not None:
+                _return_body[SWING_VERTICAL_BYTE] = (
+                    SWING_EXTENDED_ON if self.swing_vertical else 0x00
+                )
+            if self.swing_horizontal is not None:
+                _return_body[SWING_HORIZONTAL_BYTE] = (
+                    SWING_EXTENDED_ON if self.swing_horizontal else 0x00
+                )
+        elif self._subtype > ListTypes.X05:
             _return_body += bytearray([0x00, 0x00, 0x00])
         return _return_body
 
@@ -184,6 +202,10 @@ class FBGeneralMessageBody(MessageBody):
             self.child_lock = (body[18] & 0x01) > 0
         if len(body) > ENERGY_CONSUMPTION_BYTE:
             self.energy_consumption = (body[21] << 8) + body[20]
+        if len(body) > SWING_HORIZONTAL_BYTE:
+            self.swing_horizontal = body[SWING_HORIZONTAL_BYTE] != 0
+        if len(body) > SWING_VERTICAL_BYTE:
+            self.swing_vertical = body[SWING_VERTICAL_BYTE] != 0
 
 
 class MessageFBResponse(MessageResponse):

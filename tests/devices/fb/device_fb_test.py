@@ -199,6 +199,67 @@ class TestMideaFBDevice:
             assert isinstance(message, MessageSet)
             assert (message.swing_on, message.swing_type) == expected
 
+    def test_process_message_extended_swing(self) -> None:
+        """Parse the extended 36-byte body used by HFU20LN."""
+        header = bytearray(
+            [0xAA] + ([0x0] * 7) + [ProtocolVersion.V1] + [MessageType.notify1],
+        )
+        body = bytearray(36)
+        body[0] = 0x01
+        body[4] = 0x0B
+        body[34] = 0xFE
+        body[35] = 0xFE
+        self.device.process_message(bytes(header + body + bytearray([0x00])))
+        assert self.device.attributes[DeviceAttributes.power] is True
+        assert self.device.attributes[DeviceAttributes.mode] == "cold_air"
+        assert self.device.attributes[DeviceAttributes.swing_horizontal] is True
+        assert self.device.attributes[DeviceAttributes.swing_vertical] is True
+
+    @pytest.mark.parametrize(
+        ("swing", "vertical", "horizontal"),
+        [
+            ("off", False, False),
+            ("vertical", True, False),
+            ("horizontal", False, True),
+            ("both", True, True),
+        ],
+    )
+    def test_set_attribute_swing_extended(
+        self,
+        swing: str,
+        vertical: bool,
+        horizontal: bool,
+    ) -> None:
+        """Write swing flags into the extended body for HFU20LN."""
+        device = MideaFBDevice(
+            name="Loop Fan",
+            device_id=1,
+            ip_address="192.168.1.1",
+            port=12345,
+            token="AA",
+            key="BB",
+            device_protocol=ProtocolVersion.V1,
+            model="570667EA",
+            subtype=0,
+            customize="",
+        )
+        with patch.object(device, "build_send") as mock_build_send:
+            device.set_attribute("swing", swing)
+            message = mock_build_send.call_args[0][0]
+            assert isinstance(message, MessageSet)
+            assert message.body[34] == (0xFE if horizontal else 0x00)
+            assert message.body[35] == (0xFE if vertical else 0x00)
+
+    @pytest.mark.parametrize(("mode", "code"), [("normal", 0x07), ("cold_air", 0x0B)])
+    def test_set_power_mode(self, mode: str, code: int) -> None:
+        """Set power and operating mode in one control frame."""
+        with patch.object(self.device, "build_send") as mock_build_send:
+            self.device.set_power_mode(True, mode)
+            message = mock_build_send.call_args[0][0]
+            assert isinstance(message, MessageSet)
+            assert message.power is True
+            assert message.mode == code
+
     def test_set_target_temperature(self) -> None:
         """Test set target temperature."""
         with patch.object(self.device, "build_send") as mock_build_send:
